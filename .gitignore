@@ -1,2 +1,4 @@
 # Output of running BigWigsMods/packager's release.sh locally.
 .release/
+__pycache__/
+*.pyc

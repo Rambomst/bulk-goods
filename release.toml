@@ -1,0 +1,12 @@
+schema = 1
+name = "Bulk Goods"
+repository = "Rambomst/bulk-goods"
+changelog = "CHANGELOG.md"
+
+[package]
+folder = "BulkGoods"
+suffix = "-forever"
+files = ["BulkGoods.toc", "BulkGoods.lua", "LICENSE"]
+toc = "BulkGoods.toc"
+flavor = "forever"
+interface = 16001

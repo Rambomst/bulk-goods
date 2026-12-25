@@ -13,6 +13,9 @@
 --
 -- Only stackable items paid for in gold alone, under the price Blizzard asks about (MERCHANT_HIGH_PRICE_COST), get
 -- the higher ceiling. Every other vendor item keeps Blizzard's prompt and confirmations as they are.
+--
+-- With Going Once's shopping list for tracked recipes on (it is off until turned on there), a vendor item those
+-- recipes still need says how many, and its window opens at that amount. Without it nothing here changes.
 
 local TITLE = "Bulk Goods"
 -- Seconds a purchase may take to reach the bags before the rest is given up.
@@ -343,6 +346,49 @@ local function OnHide()
 end
 
 -------------------------------------------------------------------------------------------------------------------
+-- What tracked recipes still need, from Going Once's shopping list
+-------------------------------------------------------------------------------------------------------------------
+
+local needTexts = {} -- one per vendor item on the page, made when first needed
+local bags = CreateFrame("Frame")
+
+-- How many of each item are still needed, by itemID; nil without Going Once, or with its shopping list off.
+local function Wanted()
+	local api = GoingOnceAPI
+	local wanted = type(api) == "table" and type(api.GetWanted) == "function" and api.GetWanted()
+	return type(wanted) == "table" and next(wanted) and wanted or nil
+end
+
+-- Writes "need 4" in each needed item's place on the page, across from its price.
+local function ShowNeeds()
+	local wanted = MerchantFrame:IsShown() and MerchantFrame.selectedTab == 1 and Wanted()
+	for i = 1, MERCHANT_ITEMS_PER_PAGE do
+		local button = _G["MerchantItem" .. i .. "ItemButton"]
+		local itemID = wanted and button and button:IsShown() and GetMerchantItemID(button:GetID())
+		local need = itemID and wanted[itemID]
+		local text = needTexts[i]
+		if need and not text then
+			text = _G["MerchantItem" .. i]:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
+			text:SetPoint("BOTTOMRIGHT", _G["MerchantItem" .. i .. "NameFrame"], "BOTTOMRIGHT", -12, 33)
+			needTexts[i] = text
+		end
+		if text then
+			text:SetText(need and ("need " .. need) or "")
+		end
+	end
+	-- What was bought counts once it is in the bags.
+	if wanted then
+		bags:RegisterEvent("BAG_UPDATE_DELAYED")
+	else
+		bags:UnregisterAllEvents()
+	end
+end
+
+bags:SetScript("OnEvent", ShowNeeds)
+-- Runs for every page of a vendor, and as the buyback tab gives way to it again.
+hooksecurefunc("MerchantFrame_Update", ShowNeeds)
+
+-------------------------------------------------------------------------------------------------------------------
 -- Blizzard's prompt with a higher ceiling
 -------------------------------------------------------------------------------------------------------------------
 
@@ -375,7 +421,9 @@ hooksecurefunc("MerchantItemButton_BuyMultipleStacks", function(button)
 		return
 	end
 	local plan = Plan(button:GetID())
-	if not plan or plan.most <= (prompt.maxStack or 0) then
+	local wanted = plan and Wanted()
+	local need = wanted and wanted[plan.itemID]
+	if not plan or plan.most <= 0 or (not need and plan.most <= (prompt.maxStack or 0)) then
 		return
 	end
 	if not hookedButtons[button] then
@@ -398,5 +446,8 @@ hooksecurefunc("MerchantItemButton_BuyMultipleStacks", function(button)
 		step = plan.bundle,
 		amount = plan.bundle,
 	}
+	if need then
+		raised.amount = math.min(Whole(raised, need), plan.most)
+	end
 	Put(raised)
 end)

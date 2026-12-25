@@ -16,6 +16,9 @@ trips through it. Bulk Goods lifts that limit in the same window: Shift-click, t
 - **A chat line if it stops early:** full bags, not enough gold, the item sold out or the vendor window closed, with
   how many arrived.
 - **One stack or less** is bought by Blizzard's window, as always.
+- **What your recipes need:** with [Going Once](https://www.curseforge.com/wow/addons/going-once) and its shopping list
+  for tracked recipes turned on, an item those recipes still need says so (`need 26`), and the window opens at that
+  amount. Without Going Once, or with its list off, as it is to start with, nothing is added.
 
 Blizzard's one-stack window stays as it is for items paid for with anything but gold (currencies, tokens, other
 items), for items at 150 gold or more (Blizzard asks you to confirm those), and while the gamepad interface is on.
@@ -55,6 +58,8 @@ Everything the addon runs is in `BulkGoods.lua`:
   has risen by the last one. The buying stops on the
   vendor's errors (`UI_ERROR_MESSAGE`), when the vendor window closes, when the vendor's list moves under it (limited
   stock selling out), or after 5 seconds without an answer.
+- **What tracked recipes need** (`Wanted`, `ShowNeeds`): `GoingOnceAPI.GetWanted()`, the counts on the vendor's page and
+  the amount the window opens at.
 - **Blizzard's window with a higher ceiling** (`AfterSplitStack`): `hooksecurefunc` hooks on
   `MerchantItemButton_BuyMultipleStacks` and on each vendor button's `SplitStack`.
 
@@ -98,6 +103,7 @@ The first run downloads forever_sim at the commit pinned in `tests/forever_sim.t
 client data it runs against, into `~/.cache/bulkgoods-sim`.
 
 - `tests/run.sh "ceiling"` runs only the scenarios whose names contain that text.
+- The scenarios run side by side, in one process per CPU up to 12. `BULKGOODS_JOBS=1` runs them one at a time.
 - `FOREVER_SIM` points the tests at another forever_sim folder, such as the one in a forever-core checkout
   (`.agents/skills/wow-forever-addon/tooling/forever_sim`).
 - `BULKGOODS_ADDON_DIR` runs the scenarios against another copy of the addon, such as an installed one.

@@ -17,4 +17,23 @@ while IFS='=' read -r name value; do
 done <<<"$sim_env"
 
 cd "$here"
-exec luajit bulkgoods_test.lua "$@"
+# Each scenario is a client of its own, so they run side by side: BULKGOODS_JOBS processes, one per CPU up to 12.
+jobs="${BULKGOODS_JOBS:-$(nproc 2>/dev/null || echo 1)}"
+((jobs > 12)) && jobs=12
+if ((jobs <= 1)); then
+	exec luajit bulkgoods_test.lua "$@"
+fi
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+pids=()
+for ((i = 1; i <= jobs; i++)); do
+	BULKGOODS_SHARD="$i/$jobs" luajit bulkgoods_test.lua "$@" >"$out/$i" 2>&1 &
+	pids+=($!)
+done
+status=0
+for ((i = 1; i <= jobs; i++)); do
+	wait "${pids[i - 1]}" || status=1
+	grep -vE '^$|^[0-9]+ passed, [0-9]+ failed$' "$out/$i" || true
+done
+cat "$out"/* | awk '/^[0-9]+ passed, [0-9]+ failed$/ { p += $1; f += $3 } END { printf "%d passed, %d failed\n", p, f }'
+exit "$status"

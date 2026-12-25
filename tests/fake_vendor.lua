@@ -11,7 +11,9 @@ Fake.__index = Fake
 -- spec.money: copper.
 -- spec.bags: { [bagID] = { size, family = 0, contents = { [slot] = { itemID, count } } } }, bag IDs 0 to 4.
 -- spec.latency: seconds until a purchase lands (0.1). spec.silent: purchases never land.
--- spec.failFrom: from this call on, every purchase fails with Inventory is full.
+-- spec.failFrom: from this call on, every purchase fails with Inventory is full. spec.quietVendor: a purchase sends
+-- only BAG_UPDATE_DELAYED, so Blizzard's window has no reason to draw its page again. spec.buyback: the itemIDs on the
+-- buyback tab.
 function Fake.install(sim, spec)
 	local self = setmetatable({ sim = sim, spec = spec, calls = {}, queue = {}, oversized = {} }, Fake)
 	self.latency = spec.latency or 0.1
@@ -177,10 +179,18 @@ function Fake.install(sim, spec)
 	end
 	-- Natives Blizzard's merchant frame calls that the sim does not define: an empty buyback list, no repairs.
 	G.GetNumBuybackItems = function()
-		return 0
+		return #(spec.buyback or {})
 	end
-	G.GetBuybackItemInfo = function() end
-	G.GetBuybackItemLink = function() end
+	G.GetBuybackItemInfo = function(index)
+		local itemID = (spec.buyback or {})[index]
+		if itemID then
+			return "Sold " .. itemID, 134400, 10, 1, -1, true, false
+		end
+	end
+	G.GetBuybackItemLink = function(index)
+		local itemID = (spec.buyback or {})[index]
+		return itemID and link(itemID)
+	end
 	G.CanMerchantRepair = function()
 		return false
 	end
@@ -320,6 +330,10 @@ function Fake:answer(n, item, quantity)
 	end
 	sim.world.player.money = sim.world.player.money - cost
 	sim.events.fire("PLAYER_MONEY")
+	if self.spec.quietVendor then
+		sim.events.fire("BAG_UPDATE_DELAYED")
+		return
+	end
 	for bagID in pairs(touched) do
 		sim.events.fire("BAG_UPDATE", bagID)
 	end

@@ -74,7 +74,8 @@ local function bagTracker(sim)
 end
 
 -- A logged-in client at an open vendor. opts.spec replaces parts of the vendor (Fake.install's spec);
--- opts.addon = false runs Blizzard alone.
+-- opts.addon = false runs Blizzard alone. opts.wanted: { [itemID] = count } stands in for Going Once with its shopping
+-- list on, less what the bags hold.
 local function open(opts)
 	opts = opts or {}
 	local sim = Sim.new({ cache = CACHE })
@@ -107,9 +108,35 @@ local function open(opts)
 	sim.G.GetBindingAction = function(key)
 		return BINDINGS[key] or ""
 	end
+	if opts.wanted then
+		sim.G.GoingOnceAPI = {
+			GetWanted = function()
+				local left = {}
+				for itemID, count in pairs(opts.wanted) do
+					local missing = count - vendor:count(itemID)
+					left[itemID] = missing > 0 and missing or nil
+				end
+				return left
+			end,
+		}
+	end
 	sim:openMerchant()
 	vendor:tick(0.1)
 	return s
+end
+
+-- What Bulk Goods wrote on the page: "1: need 30, 3: need 7", by vendor button.
+function Session:needs()
+	local out = {}
+	for i = 1, 10 do
+		for _, region in ipairs({ self.G["MerchantItem" .. i]:GetRegions() }) do
+			local text = region.GetText and region:GetText()
+			if text and text:find("^need ") then
+				out[#out + 1] = i .. ": " .. text
+			end
+		end
+	end
+	return table.concat(out, ", ")
 end
 
 function Session:button(i)
@@ -773,12 +800,112 @@ test("walking away from a raised window with W held releases W", function()
 	clean(s)
 end)
 
+test("without Going Once's shopping list nothing is added to the vendor", function()
+	local s = open()
+	eq(s:needs(), "", "no counts")
+	s:shiftClick(SPICES)
+	eq(s:shown(), 1, "the window opens at one, as ever")
+	s.G.StackSplitFrame:Hide()
+	s = open({ wanted = {} })
+	eq(s:needs(), "", "nor with nothing wanted")
+	clean(s)
+end)
+
+test("an item tracked recipes need says how many, and its window opens at that", function()
+	local s = open({ wanted = { [2678] = 30 } })
+	eq(s:needs(), "1: need 30", "on the page")
+	s:shiftClick(SPICES)
+	eq(s:shown(), 30, "in the window")
+	s:okay()
+	s.vendor:tick(2)
+	eq(s.vendor:count(2678), 30, "bought, without typing")
+	eq(s:needs(), "", "and no longer needed")
+	clean(s)
+end)
+
+test("a needed amount under one stack fills the window too, and typing still replaces it", function()
+	local s = open({ wanted = { [2678] = 4 } })
+	s:shiftClick(SPICES)
+	eq(s:shown(), 4, "four")
+	s:type("12")
+	eq(s:shown(), 12, "the number typed")
+	s:okay()
+	s.vendor:tick(2)
+	eq(s.vendor:count(2678), 12, "is what is bought")
+	clean(s)
+end)
+
+test("a needed amount is rounded up to what the vendor sells at a time", function()
+	local s = open({ wanted = { [90001] = 7 } })
+	eq(s:needs(), "3: need 7", "what is needed")
+	s:shiftClick(BUNDLE)
+	eq(s:shown(), 10, "two fives")
+	s:okay()
+	s.vendor:tick(2)
+	eq(s.vendor:count(90001), 10, "bought")
+	clean(s)
+end)
+
+test("a needed amount goes no further than the money", function()
+	local s = open({ wanted = { [2678] = 30 }, spec = { money = 120 } })
+	s:shiftClick(SPICES)
+	eq(s:shown(), 12, "all the money buys")
+	s:okay()
+	s.vendor:tick(2)
+	eq(s:needs(), "1: need 18", "the rest is still needed")
+	clean(s)
+end)
+
+test("the counts follow the vendor's pages and stay off the buyback tab", function()
+	-- What was sold to the vendor first takes the place of its first item, whose number it has.
+	local s = open({ wanted = { [2678] = 30, [90106] = 3 }, spec = { buyback = { 90106 } } })
+	eq(s:needs(), "1: need 30", "the first page")
+	s.sim:click(s.G.MerchantNextPageButton)
+	s.vendor:tick(0.1)
+	eq(s:needs(), "2: need 3", "the second")
+	s.sim:click(s.G.MerchantFrameTab2)
+	s.vendor:tick(0.1)
+	eq(s:needs(), "", "buyback")
+	s.sim:click(s.G.MerchantFrameTab1)
+	s.vendor:tick(0.1)
+	ok(s:needs() ~= "", "back again: " .. s:needs())
+	clean(s)
+end)
+
+test("a needed count follows the bags though the vendor's page is not drawn again", function()
+	local s = open({ wanted = { [2678] = 30 }, spec = { quietVendor = true } })
+	s:shiftClick(SPICES)
+	s:type("5")
+	s:okay()
+	s.vendor:tick(1)
+	eq(s:needs(), "1: need 25", "five came")
+	clean(s)
+end)
+
+test("a needed item's count stands clear of its price and name", function()
+	local s = open({ wanted = { [2678] = 30 } })
+	local text
+	for _, region in ipairs({ s.G.MerchantItem1:GetRegions() }) do
+		if region.GetText and (region:GetText() or ""):find("^need") then
+			text = region
+		end
+	end
+	eq(s.sim:overlap(text, s.G.MerchantItem1Name), 0, "clear of the name")
+	eq(s.sim:overlap(text, s.G.MerchantItem1MoneyFrame), 0, "clear of the price")
+	eq(s.sim:overlap(text, s.G.MerchantItem1ItemButton), 0, "clear of the icon")
+	eq(s.sim:overlap(text, s.G.MerchantItem2), 0, "within its own item's place")
+	clean(s)
+end)
+
 ---------------------------------------------------------------------------------------------------------------
 
 local filter = arg[1]
+-- tests/run.sh shares the scenarios out over processes: BULKGOODS_SHARD=2/8 runs the second of every eight.
+local shard, shards = (os.getenv("BULKGOODS_SHARD") or "1/1"):match("^(%d+)/(%d+)$")
+shard, shards = tonumber(shard), tonumber(shards)
 local passed, failed = 0, 0
-for _, t in ipairs(tests) do
-	if not filter or t.name:find(filter, 1, true) then
+for i, t in ipairs(tests) do
+	if (i - shard) % shards == 0 and (not filter or t.name:find(filter, 1, true)) then
 		local okRun, err = pcall(t.fn)
 		if okRun then
 			passed = passed + 1

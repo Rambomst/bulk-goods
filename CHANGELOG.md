@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0
+
+- **For crafters who use Going Once.** With Going Once 1.7.0's shopping list for tracked recipes on (it is off until
+  you turn it on), a vendor item your recipes still need says how many, and Shift-click opens the window at that
+  amount. Without it nothing changes, and there is still nothing to set up.
+
 ## v1.0.2
 
 - Fixed: after Enter, Backspace or an arrow key in a raised window, closing a quantity window later with a key held
